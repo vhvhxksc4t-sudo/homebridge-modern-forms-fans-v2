@@ -25,7 +25,7 @@ export class ModernFormsPlatformAccessory {
     private readonly accessory: PlatformAccessory,
   ) {
       this.accessory.getService(this.platform.Service.AccessoryInformation)!
-        .setCharacteristic(this.platform.Characteristic.Name, this.device().clientId.replace(/_/g, ' '))
+        .setCharacteristic(this.platform.Characteristic.Name, this.device().displayName)
         .setCharacteristic(this.platform.Characteristic.Manufacturer, 'Modern Forms')
         .setCharacteristic(this.platform.Characteristic.Model, 'Unknown')
         .setCharacteristic(this.platform.Characteristic.SerialNumber, this.device().clientId);
@@ -36,7 +36,7 @@ export class ModernFormsPlatformAccessory {
         this.accessory.getService(this.platform.Service.Fan) ??
         this.accessory.addService(this.platform.Service.Fan);
 
-      this.fanService.setCharacteristic(this.platform.Characteristic.Name, accessory.context.device.ip);
+      this.fanService.setCharacteristic(this.platform.Characteristic.Name, this.device().displayName);
       this.fanService.getCharacteristic(this.platform.Characteristic.On)
         .onGet(this.getFanOn.bind(this))
         .onSet(this.setFanOn.bind(this));
@@ -52,7 +52,7 @@ export class ModernFormsPlatformAccessory {
           this.accessory.getService(this.platform.Service.Lightbulb) ??
           this.accessory.addService(this.platform.Service.Lightbulb);
 
-        this.lightService.setCharacteristic(this.platform.Characteristic.Name, accessory.context.device.ip);
+        this.lightService.setCharacteristic(this.platform.Characteristic.Name, `${this.device().displayName} Light`);
         this.lightService.getCharacteristic(this.platform.Characteristic.On).onSet( this.setLightOn.bind(this));
         this.lightService.getCharacteristic(this.platform.Characteristic.Brightness).onSet( this.setBrightness.bind(this));
       } else {

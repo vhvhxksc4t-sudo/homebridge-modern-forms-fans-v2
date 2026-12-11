@@ -9,16 +9,26 @@ import arp from 'node-arp';
 
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { ModernFormsPlatformAccessory } from './platformAccessory';
-import {ResponsePayload} from './types';
+import {ResponsePayload, StaticPayload} from './types';
 import axios from 'axios';
 import mqtt, {MqttClient} from 'mqtt';
 
 interface FanConfig {
 
   ip: string
+  name?: string
   light?: boolean
   switch?: string
 
+}
+
+// HomeKit names must start and end with a letter or number; strip anything HAP-NodeJS would warn about.
+// Underscores are replaced too, since older HAP-NodeJS versions reject them.
+export function toHomeKitName(value: string): string {
+  return value
+    .replace(/[^\p{L}\p{N}\p{Zs}\u2019'&!.:;()/,-]/gu, ' ')
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+    .replace(/\s+/g, ' ');
 }
 
 interface Config extends PlatformConfig {
@@ -57,6 +67,26 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
       .then(res => res.data);
   }
 
+  async fetchDeviceName(ip: string): Promise<string | null> {
+    return axios
+      .post<StaticPayload>(`http://${ip}/mf`, {queryStaticShadowData: 1}, {timeout: 5000})
+      .then(res => typeof res.data.deviceName === 'string' ? res.data.deviceName : null)
+      .catch(error => {
+        this.log.debug(`Could not read device name from ${ip}: ${error.message}`);
+        return null;
+      });
+  }
+
+  async resolveName(fan: FanConfig, clientId: string): Promise<string> {
+    const candidates = [fan.name, await this.fetchDeviceName(fan.ip), clientId];
+    for (const candidate of candidates) {
+      const name = typeof candidate === 'string' ? toHomeKitName(candidate) : '';
+      if (name) {
+        return name;
+      }
+    }
+    return clientId;
+  }
 
   configureAccessory(accessory: PlatformAccessory) {
     this.log.info('Loading accessory from cache:', accessory.displayName);
@@ -101,10 +131,11 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
         mergeMap(fan => this.ping(fan.ip).then(res => res.clientId).catch(() => null)),
         filter((clientId): clientId is string => clientId !== null),
         tap(clientId => this.log.info(`Found device at ${fan.ip} with client ID of ${clientId}`)),
-        map(clientId => {
+        mergeMap(async clientId => {
           const uuid = this.api.hap.uuid.generate(clientId);
           const existingAccessory = this.accessories.find(accessory => accessory.UUID === uuid);
-          return { fan, clientId, uuid, existingAccessory };
+          const displayName = await this.resolveName(fan, clientId);
+          return { fan, clientId, uuid, existingAccessory, displayName };
         }),
       )),
       share(),
@@ -116,10 +147,10 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
     );
 
     newDevices$.subscribe({
-      next: ({ uuid, fan, clientId }) => {
-        this.log.info('Adding new accessory:', clientId);
-        const accessory = new this.api.platformAccessory(clientId.replace(/_/g, ' '), uuid);
-        accessory.context.device = { uuid, ip: fan.ip, light: fan.light, switch: fan.switch, clientId };
+      next: ({ uuid, fan, clientId, displayName }) => {
+        this.log.info(`Adding new accessory: ${clientId} as "${displayName}"`);
+        const accessory = new this.api.platformAccessory(displayName, uuid);
+        accessory.context.device = { uuid, ip: fan.ip, name: fan.name, light: fan.light, switch: fan.switch, clientId, displayName };
         new ModernFormsPlatformAccessory(this, accessory);
         this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       },
@@ -127,9 +158,15 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
     });
 
     existingDevices$.subscribe({
-      next: ({ uuid, fan, clientId, existingAccessory }) => {
-        this.log.info('Restoring existing accessory from cache:', clientId);
-        existingAccessory!.context.device = { uuid, ip: fan.ip, light: fan.light, switch: fan.switch, clientId };
+      next: ({ uuid, fan, clientId, existingAccessory, displayName }) => {
+        this.log.info(`Restoring existing accessory from cache: ${clientId} as "${displayName}"`);
+        existingAccessory!.context.device = {
+          uuid, ip: fan.ip, name: fan.name, light: fan.light, switch: fan.switch, clientId, displayName,
+        };
+        if (existingAccessory!.displayName !== displayName) {
+          existingAccessory!.updateDisplayName(displayName);
+          this.api.updatePlatformAccessories([existingAccessory!]);
+        }
         new ModernFormsPlatformAccessory(this, existingAccessory!);
       },
       error: (err) => this.log.error('Error during device discovery:', err),

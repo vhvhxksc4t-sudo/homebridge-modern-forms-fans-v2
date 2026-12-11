@@ -75,6 +75,7 @@ If a fan is not found automatically, add it explicitly:
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `ip` | string | — | IPv4 address of the fan (required) |
+| `name` | string | name from the Modern Forms app | Name shown in HomeKit |
 | `light` | boolean | `true` | Expose the fan's light as a Lightbulb accessory |
 | `switch` | string | — | MQTT topic suffix for a Tasmota wall switch |
 
