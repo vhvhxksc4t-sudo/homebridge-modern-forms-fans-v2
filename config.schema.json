@@ -40,6 +40,11 @@
               "type": "string",
               "format": "ipv4"
             },
+            "name": {
+              "title": "Name",
+              "description": "(optional) Overrides the name set in the Modern Forms app.",
+              "type": "string"
+            },
             "light": {
               "title": "Light",
               "type": "boolean",

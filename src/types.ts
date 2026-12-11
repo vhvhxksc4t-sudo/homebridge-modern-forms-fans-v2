@@ -9,3 +9,8 @@ export declare type ResponsePayload = {
 }
 
 export type RequestPayload = Omit<Partial<ResponsePayload>, 'clientId'>
+
+export declare type StaticPayload = {
+  clientId: string,
+  deviceName?: unknown,
+}
