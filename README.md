@@ -56,7 +56,7 @@ Or via the [Homebridge UI](https://github.com/homebridge/homebridge-config-ui-x)
 
 ### Auto-discovery (default)
 
-By default the plugin scans your network, pings every IP in your subnet, and filters by the Modern Forms MAC vendor prefix (`C8:93:46`). No additional configuration required.
+By default the plugin scans the subnet of your default network interface, sending the Modern Forms state query (HTTP `POST /mf`) to every address and keeping the devices that answer like a fan. No additional configuration required.
 
 ### Specifying Fan IP Addresses
 

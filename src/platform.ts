@@ -1,10 +1,8 @@
 import { API, DynamicPlatformPlugin, Logger, PlatformAccessory, PlatformConfig, Service, Characteristic } from 'homebridge';
-import { bindNodeCallback, of, partition, from, concat, EMPTY } from 'rxjs';
+import { of, partition, from, concat, EMPTY } from 'rxjs';
 import { tap, mergeMap, filter, share, map, distinct, catchError } from 'rxjs/operators';
-import ping from 'ping';
 import calculateNetwork from 'network-calculator';
 import { getIPRange } from 'get-ip-range';
-import arp from 'node-arp';
 
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { ModernFormsPlatformAccessory } from './platformAccessory';
@@ -12,6 +10,16 @@ import { getActiveInterface } from './localNetwork';
 import {ResponsePayload} from './types';
 import axios from 'axios';
 import mqtt, {MqttClient} from 'mqtt';
+
+const SCAN_TIMEOUT_MS = 2000;
+const SCAN_CONCURRENCY = 32;
+
+// A Modern Forms state reply. Checked by shape rather than MAC vendor, since fans ship with several Wi-Fi module vendors.
+function looksLikeFanState(data: unknown): boolean {
+  return typeof data === 'object' && data !== null
+    && 'clientId' in data && typeof data.clientId === 'string'
+    && 'fanOn' in data && typeof data.fanOn === 'boolean';
+}
 
 interface FanConfig {
 
@@ -57,6 +65,13 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
       .then(res => res.data);
   }
 
+  // Most scanned addresses have no HTTP server; a failed or timed-out request means "not a fan", not an error.
+  async isModernFormsFan(ip: string): Promise<boolean> {
+    return axios
+      .post<unknown>(`http://${ip}/mf`, {queryDynamicShadowData: 1}, {timeout: SCAN_TIMEOUT_MS})
+      .then(res => looksLikeFanState(res.data))
+      .catch(() => false);
+  }
 
   configureAccessory(accessory: PlatformAccessory) {
     this.log.info('Loading accessory from cache:', accessory.displayName);
@@ -65,8 +80,6 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
 
   async discoverDevices() {
     this.log.info('Looking for Modern Forms devices on network');
-
-    const getMAC = bindNodeCallback(arp.getMAC.bind(arp));
 
     const cachedFansAddresses$ = from(this.accessories ?? []).pipe(
       map(accessory => accessory.context.device),
@@ -88,15 +101,11 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
       map(int => calculateNetwork(int.address, int.netmask)),
       map(network => network.network + '/' + network.bitmask),
       mergeMap(subnet => getIPRange(subnet)),
-      mergeMap(ip => ping.promise.probe(ip).then(res => res.alive ? ip : null).catch(() => null)),
-      filter((ip): ip is string => ip !== null),
-      mergeMap(ip => getMAC(ip).pipe(
-        map(([mac]) => mac?.toUpperCase() ?? ''),
-        filter(mac => mac.startsWith('C8:93:46')),
+      mergeMap(ip => from(this.isModernFormsFan(ip)).pipe(
+        filter(isFan => isFan),
         map(() => ({ ip: ip, light: true })),
-        catchError(() => EMPTY),
-      )),
-      tap(fan => this.log.debug('Found potential IP address from network and filtering by MAC vendor:', fan.ip)),
+      ), SCAN_CONCURRENCY),
+      tap(fan => this.log.debug('Found Modern Forms fan on network:', fan.ip)),
     );
 
     const devices$ = concat(cachedFansAddresses$, configFansAddresses$, networkFansAddresses$).pipe(
