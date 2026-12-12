@@ -5,6 +5,8 @@ import { RequestPayload, ResponsePayload } from './types';
 import axios from 'axios';
 
 const NUMBER_OF_FAN_SPEEDS = 6;
+// Without a timeout, a fan that drops off Wi-Fi mid-request stalls polling until the OS gives up on the TCP connection.
+const REQUEST_TIMEOUT_MS = 5000;
 
 export class ModernFormsPlatformAccessory {
 
@@ -89,7 +91,7 @@ export class ModernFormsPlatformAccessory {
 
   async request(payload: RequestPayload & { queryDynamicShadowData?: 1 }) {
     return axios
-      .post<ResponsePayload>(`http://${this.device().ip}/mf`, payload)
+      .post<ResponsePayload>(`http://${this.device().ip}/mf`, payload, {timeout: REQUEST_TIMEOUT_MS})
       .then(res => res.data);
   }
 
