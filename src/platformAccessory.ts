@@ -42,7 +42,7 @@ export class ModernFormsPlatformAccessory {
         .onSet(this.setFanOn.bind(this));
       this.fanService.getCharacteristic(this.platform.Characteristic.RotationSpeed)
         .onSet(this.setRotationSpeed.bind(this))
-        .setProps({ minStep: this.getStepWithoutGoingOver(6) });
+        .setProps({ minStep: 1 });
       this.fanService.getCharacteristic(this.platform.Characteristic.RotationDirection)
         .onSet(this.setRotationDirection.bind(this));
 
@@ -111,7 +111,9 @@ export class ModernFormsPlatformAccessory {
     this.states = data;
     this.fanService.getCharacteristic(this.platform.Characteristic.On).updateValue(data.fanOn);
     this.updateLed();
-    this.fanService.getCharacteristic(this.platform.Characteristic.RotationSpeed).updateValue(data.fanSpeed * 100 / NUMBER_OF_FAN_SPEEDS);
+    // Whole percentages: HAP snaps values to minStep, and a fractional step (100/6) showed as 16.666% ... 99.996%.
+    this.fanService.getCharacteristic(this.platform.Characteristic.RotationSpeed)
+      .updateValue(Math.round(data.fanSpeed * 100 / NUMBER_OF_FAN_SPEEDS));
     this.fanService.getCharacteristic(this.platform.Characteristic.RotationDirection).updateValue(data.fanDirection === 'forward' ? 0 : 1);
 
     if (this.lightService) {
@@ -142,10 +144,6 @@ export class ModernFormsPlatformAccessory {
     this.platform.log.debug(`Staging update to ${this.device().clientId}...`);
     this.updateTimer = setTimeout(this.sendUpdate.bind(this), 500);
   }
-
-  getStepWithoutGoingOver = (steps: number) => {
-    return Math.floor(100 / steps * 1000) / 1000;
-  };
 
   log = (...args: unknown[]) => {
     this.platform.log.debug(`[${this.device().ip}]`, ...args);
