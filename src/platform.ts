@@ -1,5 +1,4 @@
 import { API, DynamicPlatformPlugin, Logger, PlatformAccessory, PlatformConfig, Service, Characteristic } from 'homebridge';
-import network from 'network';
 import { bindNodeCallback, of, partition, from, concat, EMPTY } from 'rxjs';
 import { tap, mergeMap, filter, share, map, distinct, catchError } from 'rxjs/operators';
 import ping from 'ping';
@@ -9,6 +8,7 @@ import arp from 'node-arp';
 
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { ModernFormsPlatformAccessory } from './platformAccessory';
+import { getActiveInterface } from './localNetwork';
 import {ResponsePayload} from './types';
 import axios from 'axios';
 import mqtt, {MqttClient} from 'mqtt';
@@ -66,7 +66,6 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
   async discoverDevices() {
     this.log.info('Looking for Modern Forms devices on network');
 
-    const getActiveInterface = bindNodeCallback(network.get_active_interface);
     const getMAC = bindNodeCallback(arp.getMAC.bind(arp));
 
     const cachedFansAddresses$ = from(this.accessories ?? []).pipe(
@@ -79,9 +78,14 @@ export class ModernFormsPlatform implements DynamicPlatformPlugin {
     );
 
     const networkFansAddresses$ = of(this.config.autoDiscover).pipe(
-      mergeMap(autoDiscover => autoDiscover === false ? EMPTY : getActiveInterface()),
-      tap(() => this.log.debug('Searching network for Modern Forms fans')),
-      map(int => calculateNetwork(int.ip_address ?? '192.168.0.1', int.netmask ?? '255.255.255.0')),
+      mergeMap(autoDiscover => autoDiscover === false ? EMPTY : from(getActiveInterface()).pipe(
+        catchError(error => {
+          this.log.warn(`Auto-discovery skipped: could not determine the local network (${error.message}). Add fans by IP instead.`);
+          return EMPTY;
+        }),
+      )),
+      tap(int => this.log.debug(`Searching network for Modern Forms fans on ${int.name} (${int.address}/${int.netmask})`)),
+      map(int => calculateNetwork(int.address, int.netmask)),
       map(network => network.network + '/' + network.bitmask),
       mergeMap(subnet => getIPRange(subnet)),
       mergeMap(ip => ping.promise.probe(ip).then(res => res.alive ? ip : null).catch(() => null)),

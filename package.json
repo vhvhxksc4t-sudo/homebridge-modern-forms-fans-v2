@@ -34,7 +34,6 @@
     "get-ip-range": "^4.0.1",
     "memoizee": "^0.4.14",
     "mqtt": "^5.3.5",
-    "network": "^0.7.0",
     "network-calculator": "^1.2.0",
     "node-arp": "^1.0.6",
     "ping": "^0.2.3",
